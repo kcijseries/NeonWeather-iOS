@@ -1,5 +1,6 @@
 import SwiftUI
 import CoreLocation
+import UniformTypeIdentifiers
 
 struct ContentView: View {
     private let columns = [
@@ -11,8 +12,6 @@ struct ContentView: View {
     @StateObject private var locator = LocationProvider()
     @AppStorage("source") private var choice: Source = .openMeteo
     @AppStorage("uiScale") private var scale = 1.25
-    @AppStorage("temperatureUnit") private var temperatureUnit = "C"
-    @AppStorage("windUnit") private var windUnit = "km/h"
     @AppStorage("timeFormat") private var timeFormat = "24h"
     @AppStorage("locationMode") private var locationMode = "gps"
     @AppStorage("autoRefreshMinutes") private var autoRefreshMinutes = 30
@@ -35,11 +34,13 @@ struct ContentView: View {
     @AppStorage("showHumidityCard") private var showHumidityCard = true
     @AppStorage("showPressureCard") private var showPressureCard = true
     @AppStorage("showVisibilityCard") private var showVisibilityCard = true
-    @AppStorage("metricOrderJSON") private var metricOrderJSON = "[\"precipitation\",\"wind\",\"sunrise\",\"uv\",\"humidity\",\"pressure\",\"visibility\"]"
     @AppStorage("notificationsEnabled") private var notificationsEnabled = false
     @AppStorage("hapticsEnabled") private var hapticsEnabled = true
     @AppStorage("reduceAnimations") private var reduceAnimations = false
     @State private var hapticTrigger = 0
+    @State private var draggingSection: String?
+    @AppStorage("metricOrderJSON") private var metricOrderJSON = "[\"precipitation\",\"wind\",\"sunrise\",\"uv\",\"humidity\",\"pressure\",\"visibility\"]"
+    @AppStorage("dashboardOrderJSON") private var dashboardOrderJSON = "[\"metricGrid\",\"rainTimeline\",\"forecastGraphs\",\"providerComparison\",\"radar\",\"airQuality\",\"sunMoon\",\"dailyForecast\"]"
 
     // AMeDAS has no forecast, so fall back to a source that does.
     private var daily: (source: Source, report: Report)? {
@@ -77,7 +78,14 @@ struct ContentView: View {
 
     var body: some View {
         ZStack {
-            NeonBackground()
+            GeometryReader { proxy in
+                Image("NeonWeatherBackground")
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: proxy.size.width, height: proxy.size.height)
+                    .clipped()
+            }
+            .ignoresSafeArea()
 
             ScrollView(showsIndicators: false) {
                 ZoomLayout(scale: scale) {
@@ -89,28 +97,22 @@ struct ContentView: View {
                     if let shown {
                         currentConditions(shown.source, shown.report)
                         if !shown.report.hours.isEmpty { hourlyForecast(shown.report) }
-                        if !shown.report.hours.isEmpty {
-                            RainTimelineCard(hours: shown.report.hours)
+                        ForEach(dashboardOrder, id: \.self) { key in
+                            dashboardSection(key, source: shown.source, report: shown.report)
+                                .accessibilityHint("Touch and hold to move this section")
+                                .onDrag {
+                                    draggingSection = key
+                                    return NSItemProvider(object: key as NSString)
+                                }
+                                .onDrop(of: [UTType.text], delegate: DashboardReorderDelegate(
+                                    item: key,
+                                    order: Binding(
+                                        get: { dashboardOrder },
+                                        set: { saveDashboardOrder($0) }
+                                    ),
+                                    dragging: $draggingSection
+                                ))
                         }
-                        if showForecastGraphs && !shown.report.hours.isEmpty {
-                            ForecastGraphs(hours: shown.report.hours)
-                        }
-                        if showProviderComparison {
-                            ProviderComparison(results: store.results)
-                        }
-                        if showRadar, let coordinate = activeCoordinate {
-                            RadarMapView(coordinate: coordinate)
-                        }
-                        if showAQI {
-                            AirQualityCard(report: airQuality, error: airQualityError)
-                        }
-                        if showSunMoon {
-                            SunMoonCard(sunrise: shown.report.sunrise, sunset: shown.report.sunset)
-                        }
-                        if let daily {
-                            DailyForecast(days: daily.report.days, source: daily.source) { selectedDay = $0 }
-                        }
-                        metricGrid(shown.report)
                     } else if locator.problem == nil {
                         if store.loading || locator.location == nil {
                             ProgressView().tint(WeatherTheme.cyan)
@@ -257,6 +259,13 @@ struct ContentView: View {
         .foregroundStyle(.white)
         .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity)
+        .padding(18)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .stroke(WeatherTheme.cyan.opacity(0.28), lineWidth: 1)
+        }
+        .shadow(color: WeatherTheme.purple.opacity(0.22), radius: 16)
     }
 
     private func hourlyForecast(_ r: Report) -> some View {
@@ -279,15 +288,12 @@ struct ContentView: View {
             }
         }
         .padding(15)
-        .background(
-            WeatherTheme.panel.opacity(0.8),
-            in: RoundedRectangle(cornerRadius: 15)
-        )
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .overlay {
-            RoundedRectangle(cornerRadius: 15)
-                .stroke(WeatherTheme.cyan.opacity(0.3), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .stroke(WeatherTheme.cyan.opacity(0.28), lineWidth: 1)
         }
-        .shadow(color: WeatherTheme.purple.opacity(0.2), radius: 12)
+        .shadow(color: WeatherTheme.purple.opacity(0.22), radius: 16)
     }
 
     private func forecastItem(
@@ -332,17 +338,61 @@ struct ContentView: View {
         }
     }
 
-    private var metricOrder: [String] {
-        (try? JSONDecoder().decode([String].self, from: Data(metricOrderJSON.utf8)))
-            ?? ["precipitation", "wind", "sunrise", "uv", "humidity", "pressure", "visibility"]
+    private var dashboardOrder: [String] {
+        let defaults = ["metricGrid", "rainTimeline", "forecastGraphs", "providerComparison", "radar", "airQuality", "sunMoon", "dailyForecast"]
+        let saved = (try? JSONDecoder().decode([String].self, from: Data(dashboardOrderJSON.utf8))) ?? defaults
+        return saved.filter { defaults.contains($0) } + defaults.filter { !saved.contains($0) }
     }
 
-    private func metricGrid(_ r: Report) -> some View {
+    private func saveDashboardOrder(_ order: [String]) {
+        guard let data = try? JSONEncoder().encode(order) else { return }
+        dashboardOrderJSON = String(decoding: data, as: UTF8.self)
+    }
+
+    @ViewBuilder
+    private func dashboardSection(_ key: String, source: Source, report: Report) -> some View {
+        switch key {
+        case "metricGrid":
+            metricGrid(report)
+        case "rainTimeline" where !report.hours.isEmpty:
+            RainTimelineCard(hours: report.hours)
+        case "forecastGraphs" where showForecastGraphs && !report.hours.isEmpty:
+            ForecastGraphs(hours: report.hours)
+        case "providerComparison" where showProviderComparison:
+            ProviderComparison(results: store.results)
+        case "radar" where showRadar:
+            if let coordinate = activeCoordinate { RadarMapView(coordinate: coordinate) }
+        case "airQuality" where showAQI:
+            AirQualityCard(report: airQuality, error: airQualityError)
+        case "sunMoon" where showSunMoon:
+            SunMoonCard(sunrise: report.sunrise, sunset: report.sunset)
+        case "dailyForecast":
+            if let daily {
+                DailyForecast(days: daily.report.days, source: daily.source) { selectedDay = $0 }
+            }
+        default:
+            EmptyView()
+        }
+        .padding(14)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .stroke(WeatherTheme.cyan.opacity(0.24), lineWidth: 1)
+        }
+        .shadow(color: WeatherTheme.purple.opacity(0.20), radius: 15)
+    }
+
+    private func metricGrid(_ report: Report) -> some View {
         LazyVGrid(columns: columns, spacing: 4) {
-            ForEach(metricOrder, id: \.self) { key in
-                metricCard(key, r)
+            ForEach(metricKeys, id: \.self) { key in
+                metricCard(key, report)
             }
         }
+    }
+
+    private var metricKeys: [String] {
+        (try? JSONDecoder().decode([String].self, from: Data(metricOrderJSON.utf8)))
+            ?? ["precipitation", "wind", "sunrise", "uv", "humidity", "pressure", "visibility"]
     }
 
     @ViewBuilder
@@ -371,6 +421,31 @@ struct ContentView: View {
         default:
             EmptyView()
         }
+    }
+}
+
+
+private struct DashboardReorderDelegate: DropDelegate {
+    let item: String
+    @Binding var order: [String]
+    @Binding var dragging: String?
+
+    func dropEntered(info: DropInfo) {
+        guard let dragging, dragging != item,
+              let from = order.firstIndex(of: dragging),
+              let to = order.firstIndex(of: item) else { return }
+        withAnimation(.easeInOut(duration: 0.18)) {
+            order.move(fromOffsets: IndexSet(integer: from), toOffset: to > from ? to + 1 : to)
+        }
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        dragging = nil
+        return true
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: .move)
     }
 }
 

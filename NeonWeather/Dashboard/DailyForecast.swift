@@ -1,13 +1,5 @@
 import SwiftUI
 
-extension DynamicTypeSize {
-    static func forZoom(_ scale: Double) -> DynamicTypeSize {
-        if scale >= 1.5 { return .xxxLarge }
-        if scale >= 1.25 { return .xxLarge }
-        return scale > 1 ? .xLarge : .large
-    }
-}
-
 private func temp(_ value: Double?) -> String { WeatherUnits.temperature(value) }
 
 private func percent(_ value: Double?) -> String {
@@ -60,7 +52,6 @@ struct DailyForecast: View {
 struct DayDetail: View {
     let day: Day
     let hours: [Hour]
-    @AppStorage("uiScale") private var scale = 1.0
     @Environment(\.dismiss) private var dismiss
 
     private var english: Locale { Locale(identifier: "en_US") }
@@ -98,7 +89,6 @@ struct DayDetail: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() } }
         }
-        .dynamicTypeSize(DynamicTypeSize.forZoom(scale))
         .preferredColorScheme(.dark)
     }
 

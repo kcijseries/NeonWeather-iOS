@@ -9,6 +9,10 @@ struct SavedLocation: Codable, Identifiable, Equatable {
 }
 
 enum WeatherUnits {
+    private static var imperial: Bool {
+        UserDefaults.standard.string(forKey: "measurementSystem") == "imperial"
+    }
+
     static func temperature(_ celsius: Double?) -> String {
         guard let celsius else { return "--" }
         let fahrenheit = UserDefaults.standard.string(forKey: "temperatureUnit") == "F"
@@ -17,35 +21,20 @@ enum WeatherUnits {
     }
     static func wind(_ kmh: Double?) -> String {
         guard let kmh else { return "--" }
-        let unit = UserDefaults.standard.string(forKey: "windUnit") ?? "km/h"
-        let value: Double
-        switch unit {
-        case "m/s": value = kmh / 3.6
-        case "mph": value = kmh / 1.609344
-        default: value = kmh
-        }
-        return String(format: "%.1f %@", value, unit)
+        let value = imperial ? kmh / 1.609344 : kmh
+        return String(format: "%.1f %@", value, imperial ? "mph" : "km/h")
     }
     static func precipitation(_ mm: Double?) -> String {
         guard let mm else { return "--" }
-        let inches = UserDefaults.standard.string(forKey: "precipUnit") == "in"
-        return String(format: "%.1f %@", inches ? mm / 25.4 : mm, inches ? "in" : "mm")
+        return String(format: "%.1f %@", imperial ? mm / 25.4 : mm, imperial ? "in" : "mm")
     }
     static func visibility(_ km: Double?) -> String {
         guard let km else { return "--" }
-        let miles = UserDefaults.standard.string(forKey: "visibilityUnit") == "mi"
-        return String(format: "%.1f %@", miles ? km / 1.609344 : km, miles ? "mi" : "km")
+        return String(format: "%.1f %@", imperial ? km / 1.609344 : km, imperial ? "mi" : "km")
     }
     static func pressure(_ hpa: Double?) -> String {
         guard let hpa else { return "--" }
-        let unit = UserDefaults.standard.string(forKey: "pressureUnit") ?? "hPa"
-        let value: Double
-        switch unit {
-        case "inHg": value = hpa * 0.029529983
-        case "mmHg": value = hpa * 0.750061683
-        default: value = hpa
-        }
-        return String(format: "%.1f %@", value, unit)
+        return String(format: "%.1f %@", imperial ? hpa * 0.029529983 : hpa, imperial ? "inHg" : "hPa")
     }
     static func clock(_ date: Date) -> String {
         let formatter = DateFormatter()

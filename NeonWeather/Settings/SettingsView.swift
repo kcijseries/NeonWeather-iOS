@@ -7,15 +7,12 @@ struct SettingsView: View {
 
     @AppStorage("source") private var choice: Source = .openMeteo
     @AppStorage("uiScale") private var scale = 1.25
+    @AppStorage("measurementSystem") private var measurementSystem = "metric"
     @AppStorage("temperatureUnit") private var temperatureUnit = "C"
-    @AppStorage("windUnit") private var windUnit = "km/h"
     @AppStorage("timeFormat") private var timeFormat = "24h"
     @AppStorage("locationMode") private var locationMode = "gps"
     @AppStorage("savedLocationsJSON") private var savedLocationsJSON = "[]"
     @AppStorage("autoRefreshMinutes") private var autoRefreshMinutes = 30
-    @AppStorage("precipUnit") private var precipUnit = "mm"
-    @AppStorage("pressureUnit") private var pressureUnit = "hPa"
-    @AppStorage("visibilityUnit") private var visibilityUnit = "km"
     @AppStorage("forecastDays") private var forecastDays = 10
     @AppStorage("notificationsEnabled") private var notificationsEnabled = false
     @AppStorage("rainAlertsEnabled") private var rainAlertsEnabled = true
@@ -33,7 +30,6 @@ struct SettingsView: View {
     @AppStorage("showHumidityCard") private var showHumidityCard = true
     @AppStorage("showPressureCard") private var showPressureCard = true
     @AppStorage("showVisibilityCard") private var showVisibilityCard = true
-    @AppStorage("metricOrderJSON") private var metricOrderJSON = "[\"precipitation\",\"wind\",\"sunrise\",\"uv\",\"humidity\",\"pressure\",\"visibility\"]"
     @AppStorage("rainAlertThreshold") private var rainAlertThreshold = 50.0
     @Environment(\.dismiss) private var dismiss
     @State private var locationQuery = ""
@@ -46,29 +42,27 @@ struct SettingsView: View {
         return locations
     }
 
-    private var typeSize: DynamicTypeSize {
-        if scale >= 1.5 { return .xxxLarge }
-        if scale >= 1.25 { return .xxLarge }
-        return scale > 1 ? .xLarge : .large
-    }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section("Units") {
+                    Picker("Measurement system", selection: $measurementSystem) {
+                        Text("Metric").tag("metric")
+                        Text("Imperial").tag("imperial")
+                    }
                     Picker("Temperature", selection: $temperatureUnit) {
                         Text("Celsius (°C)").tag("C")
                         Text("Fahrenheit (°F)").tag("F")
-                    }
-                    Picker("Wind speed", selection: $windUnit) {
-                        Text("Kilometres/hour").tag("km/h")
-                        Text("Metres/second").tag("m/s")
-                        Text("Miles/hour").tag("mph")
                     }
                     Picker("Time format", selection: $timeFormat) {
                         Text("24-hour").tag("24h")
                         Text("12-hour").tag("12h")
                     }
+                    Text("Metric uses km/h, mm, hPa and km. Imperial uses mph, inches, inHg and miles. Temperature is independent.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
                 Section("Location") {
@@ -104,7 +98,7 @@ struct SettingsView: View {
                             VStack(alignment: .leading) {
                                 Text(location.name)
                                 Text(String(format: "%.3f, %.3f", location.latitude, location.longitude))
-                                    .font(.caption2).foregroundStyle(.secondary)
+                                    .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                             }
                             Spacer()
                             if locationMode == location.id { Image(systemName: "checkmark.circle.fill").foregroundStyle(WeatherTheme.cyan) }
@@ -116,20 +110,7 @@ struct SettingsView: View {
                     }
                 }
 
-                Section("Additional units") {
-                    Picker("Precipitation", selection: $precipUnit) {
-                        Text("Millimetres (mm)").tag("mm")
-                        Text("Inches (in)").tag("in")
-                    }
-                    Picker("Visibility", selection: $visibilityUnit) {
-                        Text("Kilometres").tag("km")
-                        Text("Miles").tag("mi")
-                    }
-                    Picker("Pressure", selection: $pressureUnit) {
-                        Text("Hectopascals (hPa)").tag("hPa")
-                        Text("Inches of mercury (inHg)").tag("inHg")
-                        Text("Millimetres of mercury (mmHg)").tag("mmHg")
-                    }
+                Section("Forecast") {
                     Picker("Forecast length", selection: $forecastDays) {
                         Text("7 days").tag(7)
                         Text("10 days").tag(10)
@@ -140,7 +121,7 @@ struct SettingsView: View {
                     Toggle("Weather notifications", isOn: $notificationsEnabled)
                     Toggle("Rain and snow alerts", isOn: $rainAlertsEnabled).disabled(!notificationsEnabled)
                     Label("Severe weather warning feeds are not connected yet.", systemImage: "exclamationmark.triangle")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     VStack(alignment: .leading) {
                         Text("Rain alert threshold: \(Int(rainAlertThreshold))%")
                         Slider(value: $rainAlertThreshold, in: 20...90, step: 5)
@@ -148,7 +129,7 @@ struct SettingsView: View {
                     }
                     .disabled(!notificationsEnabled || !rainAlertsEnabled)
                     Text("Rain alerts are scheduled from forecast precipitation probability. Severe-weather alert feeds are not yet connected.")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
 
                 Section("Dashboard modules") {
@@ -166,21 +147,7 @@ struct SettingsView: View {
                     Toggle("Humidity", isOn: $showHumidityCard)
                     Toggle("Pressure", isOn: $showPressureCard)
                     Toggle("Visibility", isOn: $showVisibilityCard)
-                    Divider()
-                    Text("Card order").font(.caption.weight(.semibold))
-                    ForEach(metricOrder.indices, id: \.self) { index in
-                        let key = metricOrder[index]
-                        HStack {
-                            Text(metricTitle(key))
-                            Spacer()
-                            Button { moveMetric(index, by: -1) } label: {
-                                Image(systemName: "arrow.up").frame(width: 30, height: 30)
-                            }.disabled(index == 0)
-                            Button { moveMetric(index, by: 1) } label: {
-                                Image(systemName: "arrow.down").frame(width: 30, height: 30)
-                            }.disabled(index == metricOrder.count - 1)
-                        }
-                    }
+
                 }
 
                 Section("Interface") {
@@ -196,7 +163,7 @@ struct SettingsView: View {
                     }
                     .pickerStyle(.segmented)
                     Text("Weather refreshes when you reopen the app if the latest update is older than this interval.")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
 
                 Section("Display size") {
@@ -217,7 +184,7 @@ struct SettingsView: View {
 
                 Section("Data attribution") {
                     Text("Open-Meteo (CC BY 4.0) · Open-Meteo Air Quality · Japan Meteorological Agency (edited) · DWD via Bright Sky · wttr.in · RainViewer radar")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
             .scrollContentBackground(.hidden)
@@ -226,37 +193,15 @@ struct SettingsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() } }
         }
-        .dynamicTypeSize(typeSize)
         .tint(WeatherTheme.cyan)
         .preferredColorScheme(.dark)
-    }
-
-    private var metricOrder: [String] {
-        (try? JSONDecoder().decode([String].self, from: Data(metricOrderJSON.utf8)))
-            ?? ["precipitation", "wind", "sunrise", "uv", "humidity", "pressure", "visibility"]
-    }
-
-    private func metricTitle(_ key: String) -> String {
-        ["precipitation": "Precipitation", "wind": "Wind", "sunrise": "Sunrise / sunset",
-         "uv": "UV index", "humidity": "Humidity", "pressure": "Pressure",
-         "visibility": "Visibility"][key] ?? key
-    }
-
-    private func moveMetric(_ index: Int, by offset: Int) {
-        var order = metricOrder
-        let destination = index + offset
-        guard order.indices.contains(index), order.indices.contains(destination) else { return }
-        order.swapAt(index, destination)
-        if let data = try? JSONEncoder().encode(order) {
-            metricOrderJSON = String(decoding: data, as: UTF8.self)
-        }
     }
 
     private func providerRow(_ source: Source) -> some View {
         HStack {
             VStack(alignment: .leading, spacing: 3) {
                 Text(source.rawValue).foregroundStyle(.white)
-                status(results[source]).font(.caption).foregroundStyle(.secondary)
+                status(results[source]).font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Spacer()
             if choice == source { Image(systemName: "checkmark.circle.fill").foregroundStyle(WeatherTheme.cyan) }
