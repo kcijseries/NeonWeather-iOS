@@ -9,5 +9,5 @@ enum WeatherTheme {
     static let panel = Color(red: 0.035, green: 0.025, blue: 0.105)
 
     static let primaryText = Color.white
-    static let secondaryText = Color.white.opacity(0.62)
+    static let secondaryText = Color.white.opacity(0.82)
 }

@@ -13,6 +13,30 @@ struct DailyForecast: View {
     @AppStorage("forecastDays") private var forecastLength = 10
     private var displayedDays: [Day] { Array(days.prefix(forecastLength)) }
 
+    private func short(_ value: Double?) -> String {
+        let text = temp(value)
+        return text.hasSuffix("C") || text.hasSuffix("F") ? String(text.dropLast()) : text
+    }
+
+    // Shows where this day's low and high fall within the whole forecast.
+    private func rangeBar(_ day: Day) -> some View {
+        let bottom = displayedDays.compactMap(\.low).min() ?? 0
+        let top = displayedDays.compactMap(\.high).max() ?? 1
+        let span = max(top - bottom, 1)
+        let start = ((day.low ?? bottom) - bottom) / span
+        let end = ((day.high ?? bottom) - bottom) / span
+        return GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.white.opacity(0.15))
+                Capsule()
+                    .fill(LinearGradient(colors: [WeatherTheme.cyan, WeatherTheme.pink], startPoint: .leading, endPoint: .trailing))
+                    .frame(width: max(proxy.size.width * (end - start), 4))
+                    .offset(x: proxy.size.width * start)
+            }
+        }
+        .frame(height: 4)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Label("\(displayedDays.count)-DAY FORECAST", systemImage: "calendar.day.timeline.left")
@@ -24,28 +48,31 @@ struct DailyForecast: View {
 
             ForEach(displayedDays) { day in
                 Button { select(day) } label: {
-                    HStack(spacing: 8) {
+                    HStack(spacing: 6) {
                         Text(day.date.formatted(.dateTime.weekday(.abbreviated).locale(Locale(identifier: "en_US"))))
-                            .frame(width: 38, alignment: .leading)
+                            .frame(width: 40, alignment: .leading)
                         Image(systemName: day.sky.symbol(night: false))
                             .symbolRenderingMode(.multicolor)
-                            .frame(width: 28)
+                            .frame(width: 24)
                         Text(percent(day.chance))
                             .foregroundStyle(WeatherTheme.cyan)
-                        Spacer()
-                        Text(temp(day.low)).foregroundStyle(WeatherTheme.secondaryText)
-                        Text(temp(day.high)).frame(width: 36, alignment: .trailing)
-                        Image(systemName: "chevron.right").font(.system(size: 12.5))
+                            .frame(width: 42, alignment: .trailing)
+                        Text(short(day.low))
+                            .foregroundStyle(WeatherTheme.secondaryText)
+                            .frame(width: 34, alignment: .trailing)
+                        rangeBar(day)
+                        Text(short(day.high)).frame(width: 34, alignment: .trailing)
+                        Image(systemName: "chevron.right").font(.system(size: 10))
                     }
-                    .font(.system(size: 17.5, weight: .semibold, design: .rounded))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .font(.system(size: 15, weight: .semibold, design: .rounded))
                     .foregroundStyle(.white)
-                    .padding(.vertical, 9)
+                    .padding(.vertical, 6)
                     .contentShape(Rectangle())
                 }
             }
         }
-        .padding(15)
-        .background(WeatherTheme.panel.opacity(0.8), in: RoundedRectangle(cornerRadius: 15))
     }
 }
 

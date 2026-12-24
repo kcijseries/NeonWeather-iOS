@@ -31,26 +31,8 @@ struct ForecastGraphs: View {
                 }
                 .chartYAxisLabel(UserDefaults.standard.string(forKey: "temperatureUnit") == "F" ? "°F" : "°C")
                 .frame(height: 150)
-                Text("Precipitation probability")
-                    .font(.caption.weight(.semibold)).foregroundStyle(.white.opacity(0.8))
-                Chart(sample) { item in
-                    BarMark(x: .value("Time", item.date), y: .value("Chance", item.chance ?? 0))
-                        .foregroundStyle(WeatherTheme.pink.gradient)
-                }
-                .chartYScale(domain: 0...100)
-                .chartXAxis {
-                    AxisMarks(values: .stride(by: .hour, count: 6)) { value in
-                        AxisValueLabel(format: .dateTime.hour())
-                            .foregroundStyle(.white.opacity(0.65))
-                    }
-                }
-                .chartYAxisLabel("%")
-                .frame(height: 115)
             }
         }
-        .padding(16)
-        .background(WeatherTheme.panel.opacity(0.85), in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(WeatherTheme.purple.opacity(0.5)))
     }
     private func displayedTemperature(_ c: Double) -> Double {
         UserDefaults.standard.string(forKey: "temperatureUnit") == "F" ? c * 9 / 5 + 32 : c
@@ -69,13 +51,8 @@ struct RainTimelineCard: View {
                 .font(.system(size: 14, weight: .bold, design: .monospaced))
                 .foregroundStyle(WeatherTheme.cyan)
             if let nextWetHour {
-                HStack(alignment: .firstTextBaseline) {
-                    Text("Next likely around \(WeatherUnits.clock(nextWetHour.date))")
-                        .font(.headline).foregroundStyle(.white)
-                    Spacer()
-                    Text("\(Int((nextWetHour.chance ?? 0).rounded()))%")
-                        .font(.title3.weight(.bold)).foregroundStyle(WeatherTheme.pink)
-                }
+                Text("\(Int((nextWetHour.chance ?? 0).rounded()))% chance around \(WeatherUnits.clock(nextWetHour.date))")
+                    .font(.headline).foregroundStyle(.white)
                 Text("Forecast precipitation probability is at least 40%. This is a forecast, not a guarantee.")
                     .font(.caption).foregroundStyle(WeatherTheme.secondaryText)
             } else {
@@ -103,9 +80,6 @@ struct RainTimelineCard: View {
             Text("Hourly precipitation probability (%)")
                 .font(.caption2).foregroundStyle(WeatherTheme.secondaryText)
         }
-        .padding(15)
-        .background(WeatherTheme.panel.opacity(0.85), in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(WeatherTheme.pink.opacity(0.3)))
     }
 }
 
@@ -143,9 +117,6 @@ struct ProviderComparison: View {
             Text("Sources are shown independently; values are not averaged. AMeDAS is an observation source and may not provide forecasts.")
                 .font(.caption2).foregroundStyle(WeatherTheme.secondaryText)
         }
-        .padding(16)
-        .background(WeatherTheme.panel.opacity(0.85), in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(WeatherTheme.cyan.opacity(0.25)))
     }
 }
 
@@ -180,16 +151,14 @@ struct AirQualityCard: View {
             Text("Source: Open-Meteo Air Quality API. AQI is provider-reported.")
                 .font(.caption2).foregroundStyle(WeatherTheme.secondaryText)
         }
-        .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(WeatherTheme.panel.opacity(0.85), in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(WeatherTheme.purple.opacity(0.45)))
     }
     private func airMetric(_ title: String, _ value: Double?, _ unit: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title).font(.caption).foregroundStyle(WeatherTheme.secondaryText)
-            Text(value.map { String(format: "%.1f %@", $0, unit) } ?? "--")
+            Text(value.map { String(format: "%.1f", $0) } ?? "--")
                 .font(.caption.weight(.semibold)).foregroundStyle(.white)
+            Text(unit).font(.caption2).foregroundStyle(WeatherTheme.secondaryText).lineLimit(1)
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }
@@ -224,8 +193,6 @@ struct SunMoonCard: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(15)
-        .background(WeatherTheme.panel.opacity(0.85), in: RoundedRectangle(cornerRadius: 16))
     }
     private func moonAge(_ date: Date) -> Double {
         let knownNewMoon = Date(timeIntervalSince1970: 947182440)

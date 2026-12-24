@@ -150,6 +150,7 @@ struct ContentView: View {
                 UserDefaults.standard.set(1.25, forKey: "uiScale")
                 UserDefaults.standard.set(true, forKey: "didApply125PercentDefault")
             }
+            if scale > 1.25 { scale = 1.25 }
             refreshIfStale(forceInitial: false)
         }
         .task(id: activeCoordinateKey) {
@@ -240,15 +241,15 @@ struct ContentView: View {
     }
 
     private func currentConditions(_ source: Source, _ r: Report) -> some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 2) {
             Text(store.place)
             Image(systemName: r.sky.symbol(night: r.night))
                 .symbolRenderingMode(.palette)
                 .foregroundStyle(WeatherTheme.cyan, WeatherTheme.pink)
-                .font(.system(size: 46))
+                .font(.system(size: 34))
             Text(r.sky.rawValue)
             Text(degrees(r.temp))
-                .font(.system(size: 100, weight: .ultraLight, design: .rounded))
+                .font(.system(size: 76, weight: .ultraLight, design: .rounded))
             Text("FEELS LIKE \(degrees(r.feels))")
             Text("HIGH \(degrees(r.high))  /  LOW \(degrees(r.low))")
             Text("SOURCE: \(source.rawValue)")
@@ -259,13 +260,9 @@ struct ContentView: View {
         .foregroundStyle(.white)
         .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity)
-        .padding(18)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .stroke(WeatherTheme.cyan.opacity(0.28), lineWidth: 1)
-        }
-        .shadow(color: WeatherTheme.purple.opacity(0.22), radius: 16)
+        .readableText()
+        .padding(12)
+        .glassPanel()
     }
 
     private func hourlyForecast(_ r: Report) -> some View {
@@ -287,13 +284,9 @@ struct ContentView: View {
                 }
             }
         }
+        .readableText()
         .padding(15)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .stroke(WeatherTheme.cyan.opacity(0.28), lineWidth: 1)
-        }
-        .shadow(color: WeatherTheme.purple.opacity(0.22), radius: 16)
+        .glassPanel()
     }
 
     private func forecastItem(
@@ -351,10 +344,19 @@ struct ContentView: View {
 
     @ViewBuilder
     private func dashboardSection(_ key: String, source: Source, report: Report) -> some View {
+        if key == "metricGrid" {
+            metricGrid(report)
+        } else if key == "radar" {
+            sectionContent(key, report).padding(14).glassPanel()
+        } else {
+            sectionContent(key, report).readableText().padding(14).glassPanel()
+        }
+    }
+
+    @ViewBuilder
+    private func sectionContent(_ key: String, _ report: Report) -> some View {
         Group {
             switch key {
-            case "metricGrid":
-                metricGrid(report)
             case "rainTimeline" where !report.hours.isEmpty:
                 RainTimelineCard(hours: report.hours)
             case "forecastGraphs" where showForecastGraphs && !report.hours.isEmpty:
@@ -375,20 +377,46 @@ struct ContentView: View {
                 EmptyView()
             }
         }
-        .padding(14)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .stroke(WeatherTheme.cyan.opacity(0.24), lineWidth: 1)
-        }
-        .shadow(color: WeatherTheme.purple.opacity(0.20), radius: 15)
     }
 
     private func metricGrid(_ report: Report) -> some View {
-        LazyVGrid(columns: columns, spacing: 4) {
-            ForEach(metricKeys, id: \.self) { key in
-                metricCard(key, report)
+        let keys = metricKeys.filter(isShown)
+        return VStack(spacing: 4) {
+            ForEach(Array(stride(from: 0, to: keys.count, by: 2)), id: \.self) { i in
+                if i + 1 < keys.count {
+                    HStack(spacing: 2) {
+                        metricCard(keys[i], report)
+                        metricCard(keys[i + 1], report)
+                    }
+                } else {
+                    // A lone last card keeps half width and sits in the middle.
+                    HStack(spacing: 2) {
+                        metricCard(keys[i], report)
+                        metricCard(keys[i], report)
+                    }
+                    .hidden()
+                    .overlay {
+                        GeometryReader { proxy in
+                            metricCard(keys[i], report)
+                                .frame(width: (proxy.size.width - 2) / 2)
+                                .frame(maxWidth: .infinity)
+                        }
+                    }
+                }
             }
+        }
+    }
+
+    private func isShown(_ key: String) -> Bool {
+        switch key {
+        case "precipitation": return showPrecipitationCard
+        case "wind": return showWindCard
+        case "sunrise": return showSunriseCard
+        case "uv": return showUVCard
+        case "humidity": return showHumidityCard
+        case "pressure": return showPressureCard
+        case "visibility": return showVisibilityCard
+        default: return false
         }
     }
 

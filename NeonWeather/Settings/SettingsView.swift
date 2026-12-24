@@ -7,6 +7,7 @@ struct SettingsView: View {
 
     @AppStorage("source") private var choice: Source = .openMeteo
     @AppStorage("uiScale") private var scale = 1.25
+    @AppStorage("glassTransparency") private var glassTransparency = 0.45
     @AppStorage("measurementSystem") private var measurementSystem = "metric"
     @AppStorage("temperatureUnit") private var temperatureUnit = "C"
     @AppStorage("timeFormat") private var timeFormat = "24h"
@@ -66,8 +67,8 @@ struct SettingsView: View {
                 }
 
                 Section("Location") {
-                    Picker("Weather location", selection: $locationMode) {
-                        Text("Use GPS location").tag("gps")
+                    Picker("Location", selection: $locationMode) {
+                        Text("GPS").tag("gps")
                         ForEach(savedLocations) { location in
                             Text(location.name).tag(location.id)
                         }
@@ -166,12 +167,15 @@ struct SettingsView: View {
                         .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
 
+                Section("Glass transparency") {
+                    Slider(value: $glassTransparency, in: 0...0.9, step: 0.05)
+                    Text("\(Int((glassTransparency * 100).rounded()))%")
+                }
                 Section("Display size") {
                     Picker("Display size", selection: $scale) {
                         Text("100%").tag(1.0)
                         Text("110%").tag(1.1)
                         Text("125%").tag(1.25)
-                        Text("150%").tag(1.5)
                     }
                     .pickerStyle(.segmented)
                 }

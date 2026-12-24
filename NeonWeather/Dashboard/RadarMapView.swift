@@ -26,7 +26,8 @@ struct RadarMapView: View {
                     .frame(height: 245)
                     .clipShape(RoundedRectangle(cornerRadius: 14))
                 HStack {
-                    Text("RainViewer radar · \(frame.time.formatted(date: .omitted, time: .shortened))")
+                    Text("RainViewer · \(WeatherUnits.clock(frame.time))")
+                        .lineLimit(1).minimumScaleFactor(0.7)
                         .font(.caption2).foregroundStyle(WeatherTheme.secondaryText)
                     Spacer()
                     if frames.count > 1 {
@@ -50,8 +51,6 @@ struct RadarMapView: View {
                 Text(error).font(.caption).foregroundStyle(WeatherTheme.secondaryText)
             }
         }
-        .padding(15)
-        .background(WeatherTheme.panel.opacity(0.85), in: RoundedRectangle(cornerRadius: 16))
         .task { await load() }
     }
 
