@@ -351,27 +351,29 @@ struct ContentView: View {
 
     @ViewBuilder
     private func dashboardSection(_ key: String, source: Source, report: Report) -> some View {
-        switch key {
-        case "metricGrid":
-            metricGrid(report)
-        case "rainTimeline" where !report.hours.isEmpty:
-            RainTimelineCard(hours: report.hours)
-        case "forecastGraphs" where showForecastGraphs && !report.hours.isEmpty:
-            ForecastGraphs(hours: report.hours)
-        case "providerComparison" where showProviderComparison:
-            ProviderComparison(results: store.results)
-        case "radar" where showRadar:
-            if let coordinate = activeCoordinate { RadarMapView(coordinate: coordinate) }
-        case "airQuality" where showAQI:
-            AirQualityCard(report: airQuality, error: airQualityError)
-        case "sunMoon" where showSunMoon:
-            SunMoonCard(sunrise: report.sunrise, sunset: report.sunset)
-        case "dailyForecast":
-            if let daily {
-                DailyForecast(days: daily.report.days, source: daily.source) { selectedDay = $0 }
+        Group {
+            switch key {
+            case "metricGrid":
+                metricGrid(report)
+            case "rainTimeline" where !report.hours.isEmpty:
+                RainTimelineCard(hours: report.hours)
+            case "forecastGraphs" where showForecastGraphs && !report.hours.isEmpty:
+                ForecastGraphs(hours: report.hours)
+            case "providerComparison" where showProviderComparison:
+                ProviderComparison(results: store.results)
+            case "radar" where showRadar:
+                if let coordinate = activeCoordinate { RadarMapView(coordinate: coordinate) }
+            case "airQuality" where showAQI:
+                AirQualityCard(report: airQuality, error: airQualityError)
+            case "sunMoon" where showSunMoon:
+                SunMoonCard(sunrise: report.sunrise, sunset: report.sunset)
+            case "dailyForecast":
+                if let daily {
+                    DailyForecast(days: daily.report.days, source: daily.source) { selectedDay = $0 }
+                }
+            default:
+                EmptyView()
             }
-        default:
-            EmptyView()
         }
         .padding(14)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
