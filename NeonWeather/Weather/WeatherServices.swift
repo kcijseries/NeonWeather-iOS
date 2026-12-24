@@ -34,10 +34,13 @@ enum WeatherService {
     private struct OM: Decodable {
         struct Current: Decodable {
             let temperature_2m, apparent_temperature, relative_humidity_2m, precipitation, wind_speed_10m, pressure_msl: Double
-            let weather_code: Int
+            let weather_code, is_day: Int
         }
-        struct Hourly: Decodable { let time: [Double]; let temperature_2m: [Double?]; let weather_code: [Int?] }
-        struct Daily: Decodable { let temperature_2m_max, temperature_2m_min, uv_index_max, sunrise, sunset: [Double?] }
+        struct Hourly: Decodable { let time: [Double]; let temperature_2m: [Double?]; let weather_code, is_day: [Int?]; let precipitation_probability: [Double?] }
+        struct Daily: Decodable { let time: [Double]
+            let temperature_2m_max, temperature_2m_min, uv_index_max, sunrise, sunset: [Double?]
+            let weather_code, precipitation_probability_max, precipitation_sum, wind_speed_10m_max: [Double?]
+        }
         let current: Current; let hourly: Hourly; let daily: Daily
     }
 
@@ -55,11 +58,12 @@ enum WeatherService {
     }
 
     private static func openMeteo(_ c: CLLocationCoordinate2D) async throws -> Report {
-        let fields = "temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,wind_speed_10m,pressure_msl"
-        let url = "https://api.open-meteo.com/v1/forecast?latitude=\(c.latitude)&longitude=\(c.longitude)&current=\(fields)&hourly=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min,uv_index_max,sunrise,sunset&timezone=auto&timeformat=unixtime&forecast_days=3"
+        let fields = "temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,is_day,wind_speed_10m,pressure_msl"
+        let url = "https://api.open-meteo.com/v1/forecast?latitude=\(c.latitude)&longitude=\(c.longitude)&current=\(fields)&hourly=temperature_2m,weather_code,is_day,precipitation_probability&daily=temperature_2m_max,temperature_2m_min,uv_index_max,sunrise,sunset,weather_code,precipitation_probability_max,precipitation_sum,wind_speed_10m_max&timezone=auto&timeformat=unixtime&forecast_days=7"
         let r = try await json(OM.self, url)
         let now = r.current
         var report = Report(temp: now.temperature_2m, sky: wmo(now.weather_code))
+        report.night = now.is_day == 0
         report.feels = now.apparent_temperature
         report.humidity = now.relative_humidity_2m
         report.wind = now.wind_speed_10m
@@ -72,7 +76,22 @@ enum WeatherService {
         report.sunset = clock(r.daily.sunset.first ?? nil)
         for i in r.hourly.time.indices {
             guard let t = r.hourly.temperature_2m[i], let code = r.hourly.weather_code[i] else { continue }
-            report.hours.append(Hour(date: Date(timeIntervalSince1970: r.hourly.time[i]), temp: t, sky: wmo(code)))
+            report.hours.append(Hour(date: Date(timeIntervalSince1970: r.hourly.time[i]), temp: t, sky: wmo(code), night: r.hourly.is_day[i] == 0,
+                                     chance: r.hourly.precipitation_probability[i]))
+        }
+        let d = r.daily
+        for i in d.time.indices {
+            var day = Day(date: Date(timeIntervalSince1970: d.time[i] + 43200))
+            day.sky = d.weather_code[i].map { wmo(Int($0)) } ?? .unknown
+            day.high = d.temperature_2m_max[i]
+            day.low = d.temperature_2m_min[i]
+            day.chance = d.precipitation_probability_max[i]
+            day.rain = d.precipitation_sum[i]
+            day.wind = d.wind_speed_10m_max[i]
+            day.uv = d.uv_index_max[i]
+            day.sunrise = clock(d.sunrise[i])
+            day.sunset = clock(d.sunset[i])
+            report.days.append(day)
         }
         return report
     }
@@ -120,7 +139,7 @@ enum WeatherService {
     private struct BS: Decodable {
         struct Row: Decodable {
             let timestamp: String
-            let temperature, relative_humidity, wind_speed, precipitation, pressure_msl: Double?
+            let temperature, relative_humidity, wind_speed, precipitation, pressure_msl, precipitation_probability: Double?
             let icon: String?
         }
         let weather: [Row]
@@ -143,28 +162,40 @@ enum WeatherService {
     private static func brightSky(_ c: CLLocationCoordinate2D) async throws -> Report {
         let iso = ISO8601DateFormatter()
         let start = Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970 / 3600) * 3600)
-        let url = "https://api.brightsky.dev/weather?lat=\(c.latitude)&lon=\(c.longitude)&date=\(iso.string(from: start))&last_date=\(iso.string(from: start.addingTimeInterval(86400)))"
+        let url = "https://api.brightsky.dev/weather?lat=\(c.latitude)&lon=\(c.longitude)&date=\(iso.string(from: start))&last_date=\(iso.string(from: Calendar.current.startOfDay(for: start).addingTimeInterval(7 * 86400 - 3600)))"
         let rows = try await json(BS.self, url).weather
         guard let now = rows.first, let temp = now.temperature else { throw NoData("No data for this location") }
         var report = Report(temp: temp, sky: brightIcon(now.icon))
+        report.night = now.icon?.hasSuffix("night") == true
         report.humidity = now.relative_humidity
         report.wind = now.wind_speed
         report.rain = now.precipitation
         report.pressure = now.pressure_msl
-        report.note = "High and low cover the next 24 hours."
+        report.note = "Today covers the remaining hours only."
         report.hours = rows.compactMap { row in
             guard let date = iso.date(from: row.timestamp), let t = row.temperature else { return nil }
-            return Hour(date: date, temp: t, sky: brightIcon(row.icon))
+            return Hour(date: date, temp: t, sky: brightIcon(row.icon), night: row.icon?.hasSuffix("night") == true,
+                        chance: row.precipitation_probability)
         }
-        report.high = report.hours.map(\.temp).max()
-        report.low = report.hours.map(\.temp).min()
+        let grouped = Dictionary(grouping: report.hours) { Calendar.current.startOfDay(for: $0.date) }
+        report.days = grouped.keys.sorted().prefix(7).map { date in
+            let hours = (grouped[date] ?? []).sorted { $0.date < $1.date }
+            var day = Day(date: date.addingTimeInterval(43200))
+            day.sky = hours[hours.count / 2].sky
+            day.high = hours.map(\.temp).max()
+            day.low = hours.map(\.temp).min()
+            day.chance = hours.compactMap(\.chance).max()
+            return day
+        }
+        report.high = report.days.first?.high
+        report.low = report.days.first?.low
         return report
     }
 
     // MARK: wttr.in
     private struct WT: Decodable {
         struct Now: Decodable { let temp_C, FeelsLikeC, humidity, precipMM, pressure, windspeedKmph, weatherCode: String }
-        struct Slot: Decodable { let time, tempC, weatherCode: String }
+        struct Slot: Decodable { let time, tempC, weatherCode, chanceofrain: String }
         struct Astro: Decodable { let sunrise, sunset: String }
         struct Day: Decodable { let date, maxtempC, mintempC, uvIndex: String; let astronomy: [Astro]; let hourly: [Slot] }
         let current_condition: [Now]; let weather: [Day]
@@ -187,6 +218,8 @@ enum WeatherService {
         let r = try await json(WT.self, "https://wttr.in/\(c.latitude),\(c.longitude)?format=j1")
         guard let now = r.current_condition.first, let temp = Double(now.temp_C) else { throw NoData("No data") }
         var report = Report(temp: temp, sky: wwo(now.weatherCode))
+        let clockHour = Calendar.current.component(.hour, from: Date())
+        report.night = clockHour < 6 || clockHour >= 18
         report.feels = Double(now.FeelsLikeC)
         report.humidity = Double(now.humidity)
         report.wind = Double(now.windspeedKmph)
@@ -206,8 +239,18 @@ enum WeatherService {
             guard let midnight = parser.date(from: day.date) else { continue }
             for slot in day.hourly {
                 guard let t = Double(slot.tempC), let hhmm = Double(slot.time) else { continue }
-                report.hours.append(Hour(date: midnight.addingTimeInterval(hhmm * 36), temp: t, sky: wwo(slot.weatherCode)))
+                report.hours.append(Hour(date: midnight.addingTimeInterval(hhmm * 36), temp: t, sky: wwo(slot.weatherCode), night: hhmm < 600 || hhmm >= 1800,
+                                         chance: Double(slot.chanceofrain)))
             }
+            var summary = Day(date: midnight.addingTimeInterval(43200))
+            summary.sky = day.hourly.count > 4 ? wwo(day.hourly[4].weatherCode) : .unknown
+            summary.high = Double(day.maxtempC)
+            summary.low = Double(day.mintempC)
+            summary.uv = Double(day.uvIndex)
+            summary.chance = day.hourly.compactMap { Double($0.chanceofrain) }.max()
+            summary.sunrise = day.astronomy.first?.sunrise
+            summary.sunset = day.astronomy.first?.sunset
+            report.days.append(summary)
         }
         return report
     }

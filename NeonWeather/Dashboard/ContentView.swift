@@ -8,7 +8,19 @@ struct ContentView: View {
 
     @StateObject private var store = WeatherStore()
     @StateObject private var locator = LocationProvider()
-    @State private var choice: Source = .openMeteo
+    @AppStorage("source") private var choice: Source = .openMeteo
+    @AppStorage("uiScale") private var scale = 1.0
+    @State private var showSettings = false
+    @State private var selectedDay: Day?
+
+    // AMeDAS has no forecast, so fall back to a source that does.
+    private var daily: (source: Source, report: Report)? {
+        if let shown, !shown.report.days.isEmpty { return shown }
+        for source in [Source.openMeteo, .wttr, .brightSky] {
+            if case .success(let report)? = store.results[source], !report.days.isEmpty { return (source, report) }
+        }
+        return nil
+    }
 
     // Falls back to another forecast source if the chosen one fails.
     private var shown: (source: Source, report: Report)? {
@@ -23,6 +35,7 @@ struct ContentView: View {
             NeonBackground()
 
             ScrollView(showsIndicators: false) {
+                ZoomLayout(scale: scale) {
                 VStack(spacing: 20) {
                     header
                     if let problem = locator.problem {
@@ -31,6 +44,9 @@ struct ContentView: View {
                     if let shown {
                         currentConditions(shown.source, shown.report)
                         if !shown.report.hours.isEmpty { hourlyForecast(shown.report) }
+                        if let daily {
+                            DailyForecast(days: daily.report.days, source: daily.source) { selectedDay = $0 }
+                        }
                         metricGrid(shown.report)
                     } else if locator.problem == nil {
                         if store.loading || locator.location == nil {
@@ -39,12 +55,21 @@ struct ContentView: View {
                             Text("No source responded. Tap refresh.").foregroundStyle(.white)
                         }
                     }
-                    sourceList
+                    credits
                 }
                 .padding(.horizontal, 12)
                 .padding(.bottom, 35)
+                .scaleEffect(scale, anchor: .topLeading)
+                }
             }
+            .clipped()
             .refreshable { locator.request() }
+        }
+        .sheet(isPresented: $showSettings) { SettingsView(results: store.results) }
+        .sheet(item: $selectedDay) { day in
+            DayDetail(day: day, hours: daily?.report.hours.filter {
+                Calendar.current.isDate($0.date, inSameDayAs: day.date)
+            } ?? [])
         }
         .onAppear { locator.request() }
         .onChange(of: locator.location) { _, location in
@@ -55,12 +80,17 @@ struct ContentView: View {
 
     private var header: some View {
         HStack(spacing: 10) {
-            Image("NeonWeatherLogo")
-                .resizable()
-                .scaledToFit()
-                .frame(width: 58, height: 58)
+            Button { showSettings = true } label: {
+                Image("NeonWeatherLogo")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 58, height: 58)
+            }
+            .accessibilityLabel("Settings")
 
             Text("NeonWeather")
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
                 .font(.system(size: 22, weight: .black, design: .rounded))
                 .foregroundStyle(.white)
 
@@ -82,7 +112,7 @@ struct ContentView: View {
     private func currentConditions(_ source: Source, _ r: Report) -> some View {
         VStack(spacing: 6) {
             Text(store.place)
-            Image(systemName: r.sky.symbol)
+            Image(systemName: r.sky.symbol(night: r.night))
                 .symbolRenderingMode(.multicolor)
                 .font(.system(size: 37))
             Text(r.sky.rawValue)
@@ -100,36 +130,10 @@ struct ContentView: View {
         .frame(maxWidth: .infinity)
     }
 
-    private var sourceList: some View {
-        VStack(spacing: 8) {
-            ForEach(Source.allCases) { source in
-                Button { choice = source } label: {
-                    HStack {
-                        Image(systemName: choice == source ? "hexagon.fill" : "hexagon")
-                        Text(source.rawValue)
-                        Spacer()
-                        status(store.results[source])
-                    }
-                    .padding(12)
-                    .background(WeatherTheme.panel, in: RoundedRectangle(cornerRadius: 12))
-                }
-            }
-            Text("Data: Open-Meteo.com (CC BY 4.0) · Japan Meteorological Agency (edited) · DWD via Bright Sky · wttr.in")
-                .font(.caption2)
-                .foregroundStyle(WeatherTheme.secondaryText)
-        }
-        .font(.system(size: 12, design: .monospaced))
-        .foregroundStyle(.white)
-    }
-
-    @ViewBuilder
-    private func status(_ result: Result<Report, Error>?) -> some View {
-        switch result {
-        case .success(let r)?: Text(degrees(r.temp))
-        case .failure(let error)?:
-            Text(error.localizedDescription).font(.caption2).foregroundStyle(WeatherTheme.pink)
-        case nil: Text("…")
-        }
+    private var credits: some View {
+        Text("Data: Open-Meteo.com (CC BY 4.0) · Japan Meteorological Agency (edited) · DWD via Bright Sky · wttr.in")
+            .font(.caption2)
+            .foregroundStyle(WeatherTheme.secondaryText)
     }
 
     private func hourlyForecast(_ r: Report) -> some View {
@@ -144,7 +148,8 @@ struct ContentView: View {
                         forecastItem(
                             hour.date.formatted(date: .omitted, time: .shortened),
                             degrees(hour.temp),
-                            hour.sky.symbol
+                            hour.sky.symbol(night: hour.night),
+                            hour.chance
                         )
                     }
                 }
@@ -165,7 +170,8 @@ struct ContentView: View {
     private func forecastItem(
         _ time: String,
         _ temperature: String,
-        _ symbol: String
+        _ symbol: String,
+        _ chance: Double?
     ) -> some View {
         VStack(spacing: 9) {
             Text(time)
@@ -174,11 +180,17 @@ struct ContentView: View {
 
             Image(systemName: symbol)
                 .font(.system(size: 19))
-                .foregroundStyle(.yellow)
+                .symbolRenderingMode(.multicolor)
+                .foregroundStyle(.white)
+                .frame(height: 24)
 
             Text(temperature)
                 .font(.system(size: 13, weight: .bold, design: .rounded))
                 .foregroundStyle(.white)
+
+            Text(chance.map { "\(Int($0.rounded()))%" } ?? "--")
+                .font(.system(size: 9, weight: .medium, design: .monospaced))
+                .foregroundStyle(WeatherTheme.cyan)
         }
     }
 
