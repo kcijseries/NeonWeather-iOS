@@ -62,7 +62,7 @@ struct RadarMapView: View {
             let (data, response) = try await URLSession.shared.data(from: url)
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
             let payload = try JSONDecoder().decode(RainViewerPayload.self, from: data)
-            guard !payload.radar.past.isEmpty else { throw URLError(.dataNotFound) }
+            guard !payload.radar.past.isEmpty else { throw URLError(.cannotParseResponse) }
             frames = payload.radar.past.suffix(8).map {
                 RadarFrame(path: $0.path, host: payload.host, time: Date(timeIntervalSince1970: TimeInterval($0.time)))
             }
