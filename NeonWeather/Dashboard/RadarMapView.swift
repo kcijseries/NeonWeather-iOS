@@ -107,11 +107,21 @@ private struct RadarMap: UIViewRepresentable {
         map.removeOverlays(map.overlays.filter { $0 is MKTileOverlay })
         let overlay = MKTileOverlay(urlTemplate: tileURL)
         overlay.canReplaceMapContent = false
+        overlay.maximumZ = 7
         map.addOverlay(overlay, level: .aboveLabels)
         map.setRegion(MKCoordinateRegion(center: coordinate, span: MKCoordinateSpan(latitudeDelta: 2.2, longitudeDelta: 2.2)), animated: false)
     }
     func makeCoordinator() -> Coordinator { Coordinator() }
     final class Coordinator: NSObject, MKMapViewDelegate {
         var lastURL: String?
+
+        func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
+            if let tiles = overlay as? MKTileOverlay {
+                let renderer = MKTileOverlayRenderer(tileOverlay: tiles)
+                renderer.alpha = 0.75
+                return renderer
+            }
+            return MKOverlayRenderer(overlay: overlay)
+        }
     }
 }
