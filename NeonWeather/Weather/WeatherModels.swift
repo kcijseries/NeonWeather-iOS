@@ -1,11 +1,11 @@
 import Foundation
 
-enum Source: String, CaseIterable, Identifiable {
+enum Source: String, CaseIterable, Identifiable, Codable {
     case openMeteo = "Open-Meteo", amedas = "JMA AMeDAS", brightSky = "Bright Sky", wttr = "wttr.in"
     var id: String { rawValue }
 }
 
-enum Sky: String {
+enum Sky: String, Codable {
     case clear = "CLEAR", partly = "PARTLY CLOUDY", cloudy = "CLOUDY", fog = "FOG"
     case rain = "RAIN", snow = "SNOW", thunder = "THUNDER", unknown = "OBSERVATION"
     func symbol(night: Bool) -> String {
@@ -24,7 +24,7 @@ enum Sky: String {
     }
 }
 
-struct Hour: Identifiable {
+struct Hour: Identifiable, Codable {
     let date: Date
     let temp: Double
     let sky: Sky
@@ -33,7 +33,7 @@ struct Hour: Identifiable {
     var id: Date { date }
 }
 
-struct Day: Identifiable {
+struct Day: Identifiable, Codable {
     let date: Date
     var sky: Sky = .unknown
     var high, low, chance, rain, wind, uv: Double?
@@ -42,11 +42,11 @@ struct Day: Identifiable {
 }
 
 // Units: °C, km/h, mm, hPa. nil means the source doesn't report it.
-struct Report {
+struct Report: Codable {
     var temp: Double
     var sky: Sky = .unknown
     var night = false
-    var feels, humidity, wind, rain, pressure, high, low, uv: Double?
+    var feels, humidity, wind, rain, pressure, high, low, uv, visibility: Double?
     var sunrise, sunset: String?
     var note = ""
     var hours: [Hour] = []

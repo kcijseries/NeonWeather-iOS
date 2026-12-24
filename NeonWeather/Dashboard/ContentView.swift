@@ -1,4 +1,5 @@
 import SwiftUI
+import CoreLocation
 
 struct ContentView: View {
     private let columns = [
@@ -9,9 +10,36 @@ struct ContentView: View {
     @StateObject private var store = WeatherStore()
     @StateObject private var locator = LocationProvider()
     @AppStorage("source") private var choice: Source = .openMeteo
-    @AppStorage("uiScale") private var scale = 1.0
+    @AppStorage("uiScale") private var scale = 1.25
+    @AppStorage("temperatureUnit") private var temperatureUnit = "C"
+    @AppStorage("windUnit") private var windUnit = "km/h"
+    @AppStorage("timeFormat") private var timeFormat = "24h"
+    @AppStorage("locationMode") private var locationMode = "gps"
+    @AppStorage("autoRefreshMinutes") private var autoRefreshMinutes = 30
+    @AppStorage("savedLocationsJSON") private var savedLocationsJSON = "[]"
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var activeSavedLocation: SavedLocation?
     @State private var showSettings = false
     @State private var selectedDay: Day?
+    @State private var airQuality: AirQualityReport?
+    @State private var airQualityError: String?
+    @AppStorage("showAQI") private var showAQI = true
+    @AppStorage("showSunMoon") private var showSunMoon = true
+    @AppStorage("showProviderComparison") private var showProviderComparison = true
+    @AppStorage("showForecastGraphs") private var showForecastGraphs = true
+    @AppStorage("showRadar") private var showRadar = true
+    @AppStorage("showPrecipitationCard") private var showPrecipitationCard = true
+    @AppStorage("showWindCard") private var showWindCard = true
+    @AppStorage("showSunriseCard") private var showSunriseCard = true
+    @AppStorage("showUVCard") private var showUVCard = true
+    @AppStorage("showHumidityCard") private var showHumidityCard = true
+    @AppStorage("showPressureCard") private var showPressureCard = true
+    @AppStorage("showVisibilityCard") private var showVisibilityCard = true
+    @AppStorage("metricOrderJSON") private var metricOrderJSON = "[\"precipitation\",\"wind\",\"sunrise\",\"uv\",\"humidity\",\"pressure\",\"visibility\"]"
+    @AppStorage("notificationsEnabled") private var notificationsEnabled = false
+    @AppStorage("hapticsEnabled") private var hapticsEnabled = true
+    @AppStorage("reduceAnimations") private var reduceAnimations = false
+    @State private var hapticTrigger = 0
 
     // AMeDAS has no forecast, so fall back to a source that does.
     private var daily: (source: Source, report: Report)? {
@@ -23,11 +51,28 @@ struct ContentView: View {
     }
 
     // Falls back to another forecast source if the chosen one fails.
+    private var persistedSavedLocation: SavedLocation? {
+        guard let data = savedLocationsJSON.data(using: .utf8),
+              let locations = try? JSONDecoder().decode([SavedLocation].self, from: data) else { return nil }
+        return locations.first { $0.id == locationMode }
+    }
+
     private var shown: (source: Source, report: Report)? {
         for source in [choice, .openMeteo, .wttr, .brightSky] {
             if case .success(let report)? = store.results[source] { return (source, report) }
         }
         return nil
+    }
+
+    private var activeCoordinate: CLLocationCoordinate2D? {
+        if let saved = activeSavedLocation ?? persistedSavedLocation, locationMode != "gps" {
+            return CLLocationCoordinate2D(latitude: saved.latitude, longitude: saved.longitude)
+        }
+        return locator.location?.coordinate
+    }
+    private var activeCoordinateKey: String {
+        guard let c = activeCoordinate else { return "none" }
+        return "\(c.latitude),\(c.longitude)"
     }
 
     var body: some View {
@@ -44,6 +89,24 @@ struct ContentView: View {
                     if let shown {
                         currentConditions(shown.source, shown.report)
                         if !shown.report.hours.isEmpty { hourlyForecast(shown.report) }
+                        if !shown.report.hours.isEmpty {
+                            RainTimelineCard(hours: shown.report.hours)
+                        }
+                        if showForecastGraphs && !shown.report.hours.isEmpty {
+                            ForecastGraphs(hours: shown.report.hours)
+                        }
+                        if showProviderComparison {
+                            ProviderComparison(results: store.results)
+                        }
+                        if showRadar, let coordinate = activeCoordinate {
+                            RadarMapView(coordinate: coordinate)
+                        }
+                        if showAQI {
+                            AirQualityCard(report: airQuality, error: airQualityError)
+                        }
+                        if showSunMoon {
+                            SunMoonCard(sunrise: shown.report.sunrise, sunset: shown.report.sunset)
+                        }
                         if let daily {
                             DailyForecast(days: daily.report.days, source: daily.source) { selectedDay = $0 }
                         }
@@ -55,26 +118,87 @@ struct ContentView: View {
                             Text("No source responded. Tap refresh.").foregroundStyle(.white)
                         }
                     }
-                    credits
-                }
+                        }
                 .padding(.horizontal, 12)
                 .padding(.bottom, 35)
                 .scaleEffect(scale, anchor: .topLeading)
                 }
             }
             .clipped()
-            .refreshable { locator.request() }
+            .refreshable { refreshWeather() }
         }
-        .sheet(isPresented: $showSettings) { SettingsView(results: store.results) }
+        .sheet(isPresented: $showSettings) {
+            SettingsView(results: store.results) { saved in
+                activeSavedLocation = saved
+                if let saved {
+                    let coordinate = CLLocationCoordinate2D(latitude: saved.latitude, longitude: saved.longitude)
+                    Task { await store.load(CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude), placeName: saved.name) }
+                } else {
+                    locator.request()
+                }
+            }
+        }
         .sheet(item: $selectedDay) { day in
             DayDetail(day: day, hours: daily?.report.hours.filter {
                 Calendar.current.isDate($0.date, inSameDayAs: day.date)
             } ?? [])
         }
-        .onAppear { locator.request() }
+        .onAppear {
+            if !UserDefaults.standard.bool(forKey: "didApply125PercentDefault") {
+                UserDefaults.standard.set(1.25, forKey: "uiScale")
+                UserDefaults.standard.set(true, forKey: "didApply125PercentDefault")
+            }
+            refreshIfStale(forceInitial: false)
+        }
+        .task(id: activeCoordinateKey) {
+            guard let coordinate = activeCoordinate else { return }
+            do {
+                airQuality = try await AirQualityService.fetch(at: coordinate)
+                airQualityError = nil
+            } catch {
+                airQualityError = error.localizedDescription
+            }
+        }
+        .task(id: store.lastRefresh) {
+            if let hours = shown?.report.hours { await WeatherNotifications.scheduleRainAlert(hours: hours) }
+        }
         .onChange(of: locator.location) { _, location in
-            guard let location else { return }
+            guard let location, activeSavedLocation == nil else { return }
             Task { await store.load(location) }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { refreshIfStale(forceInitial: false) }
+        }
+        .onChange(of: notificationsEnabled) { _, enabled in
+            if enabled, let hours = shown?.report.hours {
+                Task { await WeatherNotifications.scheduleRainAlert(hours: hours) }
+            }
+        }
+        .transaction { transaction in
+            if reduceAnimations { transaction.animation = nil }
+        }
+        .sensoryFeedback(.impact(weight: .light), trigger: hapticTrigger)
+    }
+
+    private func refreshIfStale(forceInitial: Bool) {
+        let last = UserDefaults.standard.double(forKey: "lastWeatherRefresh")
+        let stale = last == 0 || Date().timeIntervalSince1970 - last > Double(autoRefreshMinutes * 60)
+        guard forceInitial || stale else { return }
+        guard locationMode == "gps" else {
+            if let saved = activeSavedLocation ?? persistedSavedLocation {
+                activeSavedLocation = saved
+                Task { await store.load(CLLocation(latitude: saved.latitude, longitude: saved.longitude), placeName: saved.name) }
+            }
+            return
+        }
+        locator.request()
+    }
+
+    private func refreshWeather() {
+        if let saved = activeSavedLocation ?? persistedSavedLocation, locationMode != "gps" {
+            Task { await store.load(CLLocation(latitude: saved.latitude, longitude: saved.longitude), placeName: saved.name) }
+        } else {
+            locator.request()
         }
     }
 
@@ -84,7 +208,7 @@ struct ContentView: View {
                 Image("NeonWeatherLogo")
                     .resizable()
                     .scaledToFit()
-                    .frame(width: 58, height: 58)
+                    .frame(width: 72, height: 72)
             }
             .accessibilityLabel("Settings")
 
@@ -96,9 +220,13 @@ struct ContentView: View {
 
             Spacer()
 
-            Button { locator.request() } label: {
-                Image(systemName: "arrow.clockwise")
-                    .font(.title2)
+            Button {
+                refreshWeather()
+                if hapticsEnabled { hapticTrigger += 1 }
+            } label: {
+                Image(systemName: "arrow.triangle.2.circlepath")
+                    .font(.system(size: 28, weight: .semibold))
+                    .symbolRenderingMode(.hierarchical)
                     .foregroundStyle(WeatherTheme.cyan)
             }
         }
@@ -106,15 +234,16 @@ struct ContentView: View {
     }
 
     private func degrees(_ value: Double?) -> String {
-        value.map { "\(Int($0.rounded()))°" } ?? "--"
+        WeatherUnits.temperature(value)
     }
 
     private func currentConditions(_ source: Source, _ r: Report) -> some View {
         VStack(spacing: 6) {
             Text(store.place)
             Image(systemName: r.sky.symbol(night: r.night))
-                .symbolRenderingMode(.multicolor)
-                .font(.system(size: 37))
+                .symbolRenderingMode(.palette)
+                .foregroundStyle(WeatherTheme.cyan, WeatherTheme.pink)
+                .font(.system(size: 46))
             Text(r.sky.rawValue)
             Text(degrees(r.temp))
                 .font(.system(size: 100, weight: .ultraLight, design: .rounded))
@@ -130,15 +259,9 @@ struct ContentView: View {
         .frame(maxWidth: .infinity)
     }
 
-    private var credits: some View {
-        Text("Data: Open-Meteo.com (CC BY 4.0) · Japan Meteorological Agency (edited) · DWD via Bright Sky · wttr.in")
-            .font(.caption2)
-            .foregroundStyle(WeatherTheme.secondaryText)
-    }
-
     private func hourlyForecast(_ r: Report) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label("FORECAST", systemImage: "clock")
+            Label("HOURLY FORECAST", systemImage: "clock.arrow.circlepath")
                 .font(.system(size: 11, weight: .bold, design: .monospaced))
                 .foregroundStyle(WeatherTheme.cyan)
 
@@ -146,7 +269,7 @@ struct ContentView: View {
                 HStack(spacing: 18) {
                     ForEach(r.hours.filter { $0.date > Date().addingTimeInterval(-3600) }.prefix(12)) { hour in
                         forecastItem(
-                            hour.date.formatted(date: .omitted, time: .shortened),
+                            WeatherUnits.clock(hour.date),
                             degrees(hour.temp),
                             hour.sky.symbol(night: hour.night),
                             hour.chance
@@ -198,18 +321,55 @@ struct ContentView: View {
         value.map { "\(Int($0.rounded()))\(unit)" } ?? "--"
     }
 
+    private func uvRisk(_ value: Double?) -> String {
+        guard let value else { return "DAILY" }
+        switch value {
+        case ..<3: return "LOW RISK"
+        case ..<6: return "MODERATE"
+        case ..<8: return "HIGH RISK"
+        case ..<11: return "VERY HIGH"
+        default: return "EXTREME"
+        }
+    }
+
+    private var metricOrder: [String] {
+        (try? JSONDecoder().decode([String].self, from: Data(metricOrderJSON.utf8)))
+            ?? ["precipitation", "wind", "sunrise", "uv", "humidity", "pressure", "visibility"]
+    }
+
     private func metricGrid(_ r: Report) -> some View {
         LazyVGrid(columns: columns, spacing: 4) {
-            NeonWeatherCard(title: "Precipitation", value: r.rain.map { String(format: "%.1f mm", $0) } ?? "--",
-                            detail: "RECENT", symbol: "cloud.drizzle")
-            NeonWeatherCard(title: "Wind", value: number(r.wind, " km/h"), detail: "SPEED",
+            ForEach(metricOrder, id: \.self) { key in
+                metricCard(key, r)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func metricCard(_ key: String, _ r: Report) -> some View {
+        switch key {
+        case "precipitation" where showPrecipitationCard:
+            NeonWeatherCard(title: "Precipitation", value: WeatherUnits.precipitation(r.rain),
+                            detail: "RECENT", symbol: "cloud.drizzle.fill")
+        case "wind" where showWindCard:
+            NeonWeatherCard(title: "Wind", value: WeatherUnits.wind(r.wind), detail: "SPEED",
                             symbol: "wind", accent: WeatherTheme.pink)
-            NeonWeatherCard(title: "Sunrise", value: r.sunrise ?? "--", detail: "SUNSET \(r.sunset ?? "--")",
-                            symbol: "sunrise", accent: WeatherTheme.pink)
-            NeonWeatherCard(title: "UV Index", value: number(r.uv, ""), detail: "DAILY", symbol: "sun.max")
-            NeonWeatherCard(title: "Humidity", value: number(r.humidity, "%"), detail: "RELATIVE", symbol: "humidity")
-            NeonWeatherCard(title: "Pressure", value: number(r.pressure, ""), detail: "hPa",
-                            symbol: "gauge", accent: WeatherTheme.pink)
+        case "sunrise" where showSunriseCard:
+            NeonWeatherCard(title: "Sunrise", value: WeatherUnits.clockText(r.sunrise),
+                            detail: "SUNSET \(WeatherUnits.clockText(r.sunset))",
+                            symbol: "sun.horizon.fill", accent: WeatherTheme.pink)
+        case "uv" where showUVCard:
+            NeonWeatherCard(title: "UV Index", value: number(r.uv, ""), detail: uvRisk(r.uv), symbol: "sun.max.fill")
+        case "humidity" where showHumidityCard:
+            NeonWeatherCard(title: "Humidity", value: number(r.humidity, "%"), detail: "RELATIVE", symbol: "humidity.fill")
+        case "pressure" where showPressureCard:
+            NeonWeatherCard(title: "Pressure", value: WeatherUnits.pressure(r.pressure), detail: "BAROMETRIC",
+                            symbol: "barometer", accent: WeatherTheme.pink)
+        case "visibility" where showVisibilityCard:
+            NeonWeatherCard(title: "Visibility", value: WeatherUnits.visibility(r.visibility), detail: "HORIZONTAL",
+                            symbol: "eye.fill", accent: WeatherTheme.cyan)
+        default:
+            EmptyView()
         }
     }
 }

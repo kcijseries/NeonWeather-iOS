@@ -8,9 +8,7 @@ extension DynamicTypeSize {
     }
 }
 
-private func temp(_ value: Double?) -> String {
-    value.map { "\(Int($0.rounded()))°" } ?? "--"
-}
+private func temp(_ value: Double?) -> String { WeatherUnits.temperature(value) }
 
 private func percent(_ value: Double?) -> String {
     value.map { "\(Int($0.rounded()))%" } ?? "--"
@@ -20,17 +18,19 @@ struct DailyForecast: View {
     let days: [Day]
     let source: Source
     let select: (Day) -> Void
+    @AppStorage("forecastDays") private var forecastLength = 10
+    private var displayedDays: [Day] { Array(days.prefix(forecastLength)) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Label("\(days.count)-DAY FORECAST", systemImage: "calendar")
-                .font(.system(size: 11, weight: .bold, design: .monospaced))
+            Label("\(displayedDays.count)-DAY FORECAST", systemImage: "calendar.day.timeline.left")
+                .font(.system(size: 14, weight: .bold, design: .monospaced))
                 .foregroundStyle(WeatherTheme.cyan)
             Text("From \(source.rawValue). Tap a day for details.")
-                .font(.system(size: 10))
+                .font(.system(size: 12.5))
                 .foregroundStyle(WeatherTheme.secondaryText)
 
-            ForEach(days) { day in
+            ForEach(displayedDays) { day in
                 Button { select(day) } label: {
                     HStack(spacing: 8) {
                         Text(day.date.formatted(.dateTime.weekday(.abbreviated).locale(Locale(identifier: "en_US"))))
@@ -43,9 +43,9 @@ struct DailyForecast: View {
                         Spacer()
                         Text(temp(day.low)).foregroundStyle(WeatherTheme.secondaryText)
                         Text(temp(day.high)).frame(width: 36, alignment: .trailing)
-                        Image(systemName: "chevron.right").font(.system(size: 10))
+                        Image(systemName: "chevron.right").font(.system(size: 12.5))
                     }
-                    .font(.system(size: 14, weight: .semibold, design: .rounded))
+                    .font(.system(size: 17.5, weight: .semibold, design: .rounded))
                     .foregroundStyle(.white)
                     .padding(.vertical, 9)
                     .contentShape(Rectangle())
@@ -71,24 +71,24 @@ struct DayDetail: View {
                 Section(day.sky.rawValue) {
                     row("High / Low", "\(temp(day.high)) / \(temp(day.low))")
                     row("Chance of rain", percent(day.chance))
-                    if let rain = day.rain { row("Total precipitation", String(format: "%.1f mm", rain)) }
-                    if let wind = day.wind { row("Max wind", "\(Int(wind.rounded())) km/h") }
+                    if let rain = day.rain { row("Total precipitation", WeatherUnits.precipitation(rain)) }
+                    if let wind = day.wind { row("Max wind", WeatherUnits.wind(wind)) }
                     if let uv = day.uv { row("UV index", "\(Int(uv.rounded()))") }
-                    if let sunrise = day.sunrise { row("Sunrise", sunrise) }
-                    if let sunset = day.sunset { row("Sunset", sunset) }
+                    if let sunrise = day.sunrise { row("Sunrise", WeatherUnits.clockText(sunrise)) }
+                    if let sunset = day.sunset { row("Sunset", WeatherUnits.clockText(sunset)) }
                 }
                 if !hours.isEmpty {
                     Section("By the hour") {
                         ForEach(hours) { hour in
                             HStack {
-                                Text(hour.date.formatted(date: .omitted, time: .shortened))
+                                Text(WeatherUnits.clock(hour.date))
                                 Spacer()
                                 Image(systemName: hour.sky.symbol(night: hour.night))
                                     .symbolRenderingMode(.multicolor)
                                 Text(percent(hour.chance))
                                     .foregroundStyle(WeatherTheme.cyan)
                                     .frame(minWidth: 48, alignment: .trailing)
-                                Text(temp(hour.temp)).frame(minWidth: 40, alignment: .trailing)
+                                Text(temp(hour.temp)).frame(minWidth: 52, alignment: .trailing)
                             }
                         }
                     }

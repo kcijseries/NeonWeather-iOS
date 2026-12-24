@@ -33,7 +33,7 @@ enum WeatherService {
     // MARK: Open-Meteo
     private struct OM: Decodable {
         struct Current: Decodable {
-            let temperature_2m, apparent_temperature, relative_humidity_2m, precipitation, wind_speed_10m, pressure_msl: Double
+            let temperature_2m, apparent_temperature, relative_humidity_2m, precipitation, wind_speed_10m, pressure_msl, visibility: Double
             let weather_code, is_day: Int
         }
         struct Hourly: Decodable { let time: [Double]; let temperature_2m: [Double?]; let weather_code, is_day: [Int?]; let precipitation_probability: [Double?] }
@@ -58,8 +58,8 @@ enum WeatherService {
     }
 
     private static func openMeteo(_ c: CLLocationCoordinate2D) async throws -> Report {
-        let fields = "temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,is_day,wind_speed_10m,pressure_msl"
-        let url = "https://api.open-meteo.com/v1/forecast?latitude=\(c.latitude)&longitude=\(c.longitude)&current=\(fields)&hourly=temperature_2m,weather_code,is_day,precipitation_probability&daily=temperature_2m_max,temperature_2m_min,uv_index_max,sunrise,sunset,weather_code,precipitation_probability_max,precipitation_sum,wind_speed_10m_max&timezone=auto&timeformat=unixtime&forecast_days=7"
+        let fields = "temperature_2m,apparent_temperature,relative_humidity_2m,precipitation,weather_code,is_day,wind_speed_10m,pressure_msl,visibility"
+        let url = "https://api.open-meteo.com/v1/forecast?latitude=\(c.latitude)&longitude=\(c.longitude)&current=\(fields)&hourly=temperature_2m,weather_code,is_day,precipitation_probability&daily=temperature_2m_max,temperature_2m_min,uv_index_max,sunrise,sunset,weather_code,precipitation_probability_max,precipitation_sum,wind_speed_10m_max&timezone=auto&timeformat=unixtime&forecast_days=10"
         let r = try await json(OM.self, url)
         let now = r.current
         var report = Report(temp: now.temperature_2m, sky: wmo(now.weather_code))
@@ -69,6 +69,7 @@ enum WeatherService {
         report.wind = now.wind_speed_10m
         report.rain = now.precipitation
         report.pressure = now.pressure_msl
+        report.visibility = now.visibility / 1000
         report.high = r.daily.temperature_2m_max.first ?? nil
         report.low = r.daily.temperature_2m_min.first ?? nil
         report.uv = r.daily.uv_index_max.first ?? nil
@@ -139,7 +140,7 @@ enum WeatherService {
     private struct BS: Decodable {
         struct Row: Decodable {
             let timestamp: String
-            let temperature, relative_humidity, wind_speed, precipitation, pressure_msl, precipitation_probability: Double?
+            let temperature, relative_humidity, wind_speed, precipitation, pressure_msl, precipitation_probability, visibility: Double?
             let icon: String?
         }
         let weather: [Row]
@@ -171,6 +172,7 @@ enum WeatherService {
         report.wind = now.wind_speed
         report.rain = now.precipitation
         report.pressure = now.pressure_msl
+        report.visibility = now.visibility.map { $0 / 1000 }
         report.note = "Today covers the remaining hours only."
         report.hours = rows.compactMap { row in
             guard let date = iso.date(from: row.timestamp), let t = row.temperature else { return nil }
@@ -194,7 +196,8 @@ enum WeatherService {
 
     // MARK: wttr.in
     private struct WT: Decodable {
-        struct Now: Decodable { let temp_C, FeelsLikeC, humidity, precipMM, pressure, windspeedKmph, weatherCode: String }
+        struct Now: Decodable { let temp_C, FeelsLikeC, humidity, precipMM, pressure, windspeedKmph, weatherCode: String
+            let visibility: String? }
         struct Slot: Decodable { let time, tempC, weatherCode, chanceofrain: String }
         struct Astro: Decodable { let sunrise, sunset: String }
         struct Day: Decodable { let date, maxtempC, mintempC, uvIndex: String; let astronomy: [Astro]; let hourly: [Slot] }
@@ -225,6 +228,7 @@ enum WeatherService {
         report.wind = Double(now.windspeedKmph)
         report.rain = Double(now.precipMM)
         report.pressure = Double(now.pressure)
+        report.visibility = now.visibility.flatMap(Double.init)
         if let today = r.weather.first {
             report.high = Double(today.maxtempC)
             report.low = Double(today.mintempC)
