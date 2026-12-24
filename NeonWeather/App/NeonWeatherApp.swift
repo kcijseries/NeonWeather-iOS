@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct PixelWeatherApp: App {
+struct NeonWeatherApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()

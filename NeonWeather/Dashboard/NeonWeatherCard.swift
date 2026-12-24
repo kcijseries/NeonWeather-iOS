@@ -40,6 +40,6 @@ struct NeonWeatherCard: View {
             }
             .padding(.horizontal, 18)
         }
-        .aspectRatio(1.12, contentMode: .fit)
+        .aspectRatio(sqrt(3) / 2, contentMode: .fit)
     }
 }

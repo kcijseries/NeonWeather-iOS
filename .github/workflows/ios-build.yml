@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   build:
-    name: Build iOS Simulator App
+    name: Build unsigned IPA
     runs-on: macos-15
     timeout-minutes: 30
 
@@ -34,17 +34,23 @@ jobs:
           xcodebuild \
             -project NeonWeather.xcodeproj \
             -scheme NeonWeather \
-            -sdk iphonesimulator \
-            -configuration Debug \
-            -destination 'generic/platform=iOS Simulator' \
+            -sdk iphoneos \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
             -derivedDataPath build/DerivedData \
             CODE_SIGNING_ALLOWED=NO \
             build
 
-      - name: Upload simulator build
-        if: success()
+      - name: Package IPA
+        run: |
+          mkdir -p build/ipa/Payload
+          cp -R build/DerivedData/Build/Products/Release-iphoneos/NeonWeather.app build/ipa/Payload/
+          cd build/ipa
+          zip -qry NeonWeather.ipa Payload
+
+      - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: NeonWeather-iOS-Simulator
-          path: build/DerivedData/Build/Products/Debug-iphonesimulator/NeonWeather.app
+          name: NeonWeather-unsigned-IPA
+          path: build/ipa/NeonWeather.ipa
           if-no-files-found: error

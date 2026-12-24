@@ -4,7 +4,7 @@ import Foundation
 struct HexagonShape: Shape {
     func path(in rect: CGRect) -> Path {
         let center = CGPoint(x: rect.midX, y: rect.midY)
-        let radius = min(rect.width / 2, rect.height / sqrt(3))
+        let radius = min(rect.width / sqrt(3), rect.height / 2)
 
         var path = Path()
 
