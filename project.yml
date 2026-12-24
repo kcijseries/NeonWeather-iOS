@@ -1,4 +1,4 @@
-name: PixelWeather
+name: NeonWeather
 
 options:
   bundleIdPrefix: com.example
@@ -10,16 +10,16 @@ settings:
     SWIFT_VERSION: "5.0"
 
 targets:
-  PixelWeather:
+  NeonWeather:
     type: application
     platform: iOS
     sources:
-      - PixelWeather
+      - NeonWeather
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.example.PixelWeather
+        PRODUCT_BUNDLE_IDENTIFIER: com.kcijseries.NeonWeather
         TARGETED_DEVICE_FAMILY: "1"
         GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_CFBundleDisplayName: Pixel Weather
+        INFOPLIST_KEY_CFBundleDisplayName: NeonWeather
         INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: "Your location is used to show local weather."
         SWIFT_VERSION: "5.0"
